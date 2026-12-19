@@ -1,0 +1,261 @@
+<div class="schedule-page">
+
+  <!-- Header -->
+  <div class="page-header">
+    <div>
+      <span class="eyebrow">OPERATIONS TIMELINE</span>
+      <h1>Master Placement Schedule</h1>
+      <p>Operational timeline of interview allocations across dates, rooms, companies, and panels.</p>
+    </div>
+
+    <div class="header-actions">
+      <button class="btn btn-secondary" (click)="refresh()" [disabled]="loading || generating">
+        <span>↻</span> Refresh
+      </button>
+
+      <button class="btn btn-primary" (click)="generateSchedule()" [disabled]="generating || loading">
+        <span *ngIf="generating" class="btn-spinner"></span>
+        <span>⚡ Generate Schedule</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Status & Control Toolbar -->
+  <div class="toolbar-card">
+    <div class="status-indicator">
+      <span class="status-dot" [ngClass]="scheduleGenerated ? 'online' : 'offline'"></span>
+      <strong>Schedule Status:</strong>
+      <span>{{ scheduleGenerated ? '● Schedule Generated' : '⚪ Not Generated (Click Generate Schedule)' }}</span>
+    </div>
+
+    <div class="view-toggle">
+      <button class="toggle-btn" [class.active]="viewMode === 'timeline'" (click)="viewMode = 'timeline'">
+        ⏱ Timeline View
+      </button>
+      <button class="toggle-btn" [class.active]="viewMode === 'grid'" (click)="viewMode = 'grid'">
+        📋 Table View
+      </button>
+    </div>
+  </div>
+
+  <!-- Alert Message -->
+  <div class="alert-banner" *ngIf="generationMessage">
+    <span>ℹ {{ generationMessage }}</span>
+    <button class="btn-close" (click)="generationMessage = ''">✕</button>
+  </div>
+
+  <!-- Filter Bar Card -->
+  <div class="filter-card">
+    <div class="filter-header">
+      <div class="filter-title">
+        <span>🔍 Filters &amp; Controls</span>
+        <span class="active-badge" *ngIf="activeFilterCount > 0">{{ activeFilterCount }} Active</span>
+      </div>
+
+      <button class="btn-text" (click)="clearFilters()" *ngIf="activeFilterCount > 0">
+        Clear All Filters
+      </button>
+    </div>
+
+    <div class="filter-grid">
+
+      <!-- Date Filter -->
+      <div class="filter-group">
+        <label>Date</label>
+        <select [(ngModel)]="selectedDate" (change)="onFilterChange()">
+          <option value="">All Placement Dates</option>
+          <option *ngFor="let date of availableDates" [value]="date">
+            {{ date }} (Day {{ availableDates.indexOf(date) + 1 }})
+          </option>
+        </select>
+      </div>
+
+      <!-- Company Filter -->
+      <div class="filter-group">
+        <label>Company</label>
+        <select [(ngModel)]="selectedCompanyId" (change)="onFilterChange()">
+          <option [ngValue]="null">All Companies</option>
+          <option *ngFor="let c of availableCompanies" [ngValue]="c.id">
+            {{ c.name }} ({{ c.code }})
+          </option>
+        </select>
+      </div>
+
+      <!-- Tier Filter -->
+      <div class="filter-group">
+        <label>Priority Tier</label>
+        <select [(ngModel)]="selectedTier" (change)="applyLocalFilters()">
+          <option value="">All Tiers</option>
+          <option *ngFor="let t of availableTiers" [value]="t">{{ t }}</option>
+        </select>
+      </div>
+
+      <!-- Room Filter -->
+      <div class="filter-group">
+        <label>Room</label>
+        <select [(ngModel)]="selectedRoomId" (change)="onFilterChange()">
+          <option [ngValue]="null">All Rooms</option>
+          <option *ngFor="let r of availableRooms" [ngValue]="r.id">
+            {{ r.name }}
+          </option>
+        </select>
+      </div>
+
+      <!-- Panel Filter -->
+      <div class="filter-group">
+        <label>Panel</label>
+        <select [(ngModel)]="selectedPanelId" (change)="onFilterChange()">
+          <option [ngValue]="null">All Panels</option>
+          <option *ngFor="let p of availablePanels" [ngValue]="p.id">
+            {{ p.name }} ({{ p.subtext }})
+          </option>
+        </select>
+      </div>
+
+      <!-- Status Filter -->
+      <div class="filter-group">
+        <label>Status</label>
+        <select [(ngModel)]="selectedStatus" (change)="applyLocalFilters()">
+          <option value="">All Statuses</option>
+          <option value="SCHEDULED">Scheduled</option>
+          <option value="UNSCHEDULED">Unscheduled</option>
+        </select>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Summary Stats Bar -->
+  <div class="summary-stats-bar" *ngIf="!loading">
+    <div class="stat">
+      <span>Total Shown:</span>
+      <strong>{{ filteredSchedules.length | number }}</strong>
+    </div>
+    <div class="stat text-success">
+      <span>Scheduled:</span>
+      <strong>{{ scheduledCount | number }}</strong>
+    </div>
+    <div class="stat text-warning">
+      <span>Unscheduled:</span>
+      <strong>{{ unscheduledCount | number }}</strong>
+    </div>
+  </div>
+
+  <!-- Loading State -->
+  <div class="state-card" *ngIf="loading">
+    <div class="spinner"></div>
+    <span>Loading schedule matrix...</span>
+  </div>
+
+  <!-- Empty / Not Generated State -->
+  <div class="state-card empty" *ngIf="!loading && filteredSchedules.length === 0">
+    <div class="state-icon">📅</div>
+    <h3>No Schedule Entries Found</h3>
+    <p *ngIf="scheduleGenerated">Try adjusting your filters or clearing active selections.</p>
+    <p *ngIf="!scheduleGenerated">Click <strong>Generate Schedule</strong> to compute the initial allocation matrix.</p>
+    <button class="btn btn-primary" (click)="generateSchedule()" *ngIf="!scheduleGenerated" [disabled]="generating">
+      ⚡ Generate Schedule Now
+    </button>
+  </div>
+
+  <!-- View 1: Timeline Grouped View -->
+  <div class="timeline-container" *ngIf="!loading && filteredSchedules.length > 0 && viewMode === 'timeline'">
+    <div class="time-block" *ngFor="let group of timeGroups">
+
+      <div class="time-header">
+        <div class="time-badge">
+          <span class="clock-icon">🕒</span>
+          <span>{{ group.time }}</span>
+        </div>
+        <div class="time-line"></div>
+        <div class="time-count">{{ group.items.length }} Interviews</div>
+      </div>
+
+      <div class="timeline-items-grid">
+        <div
+          class="schedule-card"
+          *ngFor="let item of group.items"
+          [class.unscheduled-card]="item.status === 'UNSCHEDULED'"
+        >
+          <div class="card-top">
+            <span class="room-pill">{{ item.roomCode || 'Unassigned' }}</span>
+            <span
+              class="status-pill"
+              [ngClass]="item.status === 'SCHEDULED' ? 'status-scheduled' : 'status-unscheduled'"
+            >
+              {{ item.status }}
+            </span>
+          </div>
+
+          <div class="card-student">
+            <strong>{{ item.studentCode }}</strong>
+            <span>{{ item.studentName }}</span>
+          </div>
+
+          <div class="card-meta">
+            <div class="meta-row">
+              <span class="meta-label">Company:</span>
+              <strong>{{ item.companyName }}</strong>
+            </div>
+
+            <div class="meta-row">
+              <span class="meta-label">Panel / Tier:</span>
+              <span>{{ item.panelCode || '—' }} ({{ item.priorityTier || '—' }})</span>
+            </div>
+
+            <div class="meta-row" *ngIf="item.date">
+              <span class="meta-label">Date:</span>
+              <span>{{ item.date }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- View 2: Detailed Table View -->
+  <div class="table-card" *ngIf="!loading && filteredSchedules.length > 0 && viewMode === 'grid'">
+    <div class="table-responsive">
+      <table class="schedule-table">
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Date</th>
+            <th>Room</th>
+            <th>Student Code</th>
+            <th>Student Name</th>
+            <th>Company</th>
+            <th>Tier</th>
+            <th>Panel</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            *ngFor="let item of filteredSchedules"
+            [class.row-unscheduled]="item.status === 'UNSCHEDULED'"
+          >
+            <td class="cell-time">{{ item.startTime ? item.startTime.substring(0,5) : '—' }} - {{ item.endTime ? item.endTime.substring(0,5) : '—' }}</td>
+            <td>{{ item.date || '—' }}</td>
+            <td><span class="badge-code">{{ item.roomCode || '—' }}</span></td>
+            <td><strong>{{ item.studentCode }}</strong></td>
+            <td>{{ item.studentName }}</td>
+            <td>{{ item.companyName }}</td>
+            <td><span class="tier-pill">{{ item.priorityTier || '—' }}</span></td>
+            <td>{{ item.panelCode || '—' }}</td>
+            <td>
+              <span
+                class="status-pill"
+                [ngClass]="item.status === 'SCHEDULED' ? 'status-scheduled' : 'status-unscheduled'"
+              >
+                {{ item.status }}
+              </span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
